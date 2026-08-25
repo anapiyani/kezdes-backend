@@ -1,0 +1,50 @@
+# Render — «Blueprint»: поднимает разом и сервис, и базу.
+#
+# Как применить: New → Blueprint → выбрать репозиторий. Render прочитает
+# этот файл, создаст Postgres, подставит в сервис DATABASE_URL и запустит
+# контейнер по Dockerfile.
+services:
+  - type: web
+    name: kezdes-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    region: frankfurt          # ближе всего к Астане из того, что есть
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kezdes-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true    # Render сам придумает секрет и не покажет его в конфиге
+      - key: JWT_EXPIRES_IN
+        value: 30d
+      # ⚠️ Демо-режим: код подтверждения всегда 0000 и приходит прямо в ответе.
+      # Это удобно для показа и небезопасно для настоящих пользователей —
+      # выключить, как только подключим SMS.
+      - key: AUTH_DEV_MODE
+        value: "true"
+      - key: AUTH_DEV_CODE
+        value: "0000"
+      # Засеять демо-данными при первом старте. После первого деплоя
+      # можно убрать: сид всё равно не тронет непустую базу.
+      - key: SEED_ON_BOOT
+        value: "true"
+      - key: MAP_STYLE
+        value: liberty
+      - key: NOMINATIM_URL
+        value: https://nominatim.openstreetmap.org
+      - key: NOMINATIM_USER_AGENT
+        value: KezdesApp/0.1 (anapiyanurkeldi@gmail.com)
+      - key: ROUTER_URL
+        value: https://valhalla1.openstreetmap.de
+      - key: ADMIN_TOKEN
+        generateValue: true
+
+databases:
+  - name: kezdes-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"

@@ -1,0 +1,908 @@
+// Kezdes — схема MVP.
+// Координаты столов и зон хранятся в системе координат зала (см. Hall.width/height),
+// ровно как в дизайне: 345 × 486. Фронт рисует их один в один.
+//
+// Расстояние до заведения НЕ хранится: оно зависит от того, где сейчас гость.
+// Считается на лету от переданных lat/lng — см. src/common/geo.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum VenueCategory {
+  RESTAURANT
+  CAFE
+  LOUNGE
+  KARAOKE
+  BAR
+}
+
+enum TableShape {
+  ROUND // круглый
+  SQUARE // квадратный
+  RECT // прямоугольный
+  BOOTH // диван вдоль длинной стороны
+}
+
+enum StaffRole {
+  OWNER // владелец: всё, включая сотрудников
+  MANAGER // управляющий: план зала, меню, брони
+  HOST // хостес: только брони
+}
+
+enum TableStatus {
+  ACTIVE // работает
+  CLOSED // закрыт администратором (ремонт, свели столы и т.п.)
+}
+
+enum ZoneKind {
+  BAR
+  STAGE
+  TERRACE
+  ENTRANCE
+  WINDOWS
+}
+
+enum BookingStatus {
+  PENDING // отправлена, ждёт администратора
+  CONFIRMED // подтверждена
+  REJECTED // отклонена заведением
+  CANCELLED // отменена гостем
+  COMPLETED // гость пришёл, вечер закрыт
+  NO_SHOW // не пришёл
+}
+
+enum DepositStatus {
+  NONE
+  HELD // захолдирован
+  PAID // списан
+  REFUNDED // возвращён
+}
+
+enum TagKind {
+  CUISINE // казахская, итальянская
+  AMENITY // парковка, Wi-Fi, кальян
+  ATMOSPHERE // для свиданий, шумно, семейное
+}
+
+enum PhotoKind {
+  FACADE // фасад, вход — по нему гость узнаёт место на улице
+  INTERIOR
+  FOOD
+  TABLE // фото конкретного стола
+  MENU
+}
+
+/// Провайдер карт ещё не выбран. Ссылки и внешние id живут здесь,
+/// чтобы добавление ещё одного было строкой в таблице, а не миграцией.
+enum NotificationKind {
+  BOOKING_CONFIRMED
+  BOOKING_REJECTED
+  BOOKING_REMINDER
+  BOOKING_CANCELLED
+  TABLE_FREED // освободился стол, за которым следит гость
+  PROMO
+  SYSTEM
+}
+
+enum SupportStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+enum MapProvider {
+  TWO_GIS
+  GOOGLE
+  YANDEX
+  APPLE
+}
+
+model User {
+  id        String   @id @default(cuid())
+  phone     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+
+  /// язык интерфейса: ru | kk | en
+  language String  @default("ru")
+  /// последний выбранный город — чтобы не спрашивать каждый раз
+  cityId   String?
+  city     City?   @relation(fields: [cityId], references: [id])
+
+  // --- уведомления: что слать -------------------------------------------
+  notifyBookingUpdates Boolean @default(true)
+  notifyReminders      Boolean @default(true)
+  notifyTableFreed     Boolean @default(true)
+  notifyPromos         Boolean @default(false)
+
+  bookings          Booking[]
+  staffAt           VenueStaff[]
+  favoriteVenues    FavoriteVenue[]
+  favoriteTables    FavoriteTable[]
+  notifications     Notification[]
+  paymentMethods    PaymentMethod[]
+  supportRequests   SupportRequest[]
+  tableWatches      TableWatch[]
+  reviews           Review[]
+  floorPlanVersions FloorPlanVersion[]
+  floorPlanAudit    FloorPlanAuditLog[]
+  tableHolds        TableHold[]
+}
+
+/// «Любимые заведения» на экране профиля.
+model FavoriteVenue {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, venueId])
+  @@index([userId])
+}
+
+/// «Любимые столы» — то, чего нет у обычных сервисов бронирования.
+model FavoriteTable {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tableId String
+  table   Table  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tableId])
+  @@index([userId])
+}
+
+/// Подписка «сообщи, если этот стол освободится на это время».
+model TableWatch {
+  id         String    @id @default(cuid())
+  date       DateTime  @db.Date
+  time       String
+  guests     Int       @default(2)
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tableId String
+  table   Table  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tableId, date, time])
+  @@index([tableId, date])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  kind      NotificationKind
+  title     String
+  body      String
+  /// на что ведёт тап: бронь, заведение
+  bookingId String?
+  venueId   String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+/// Сохранённая карта.
+///
+/// ВНИМАНИЕ: здесь НЕТ и не должно быть номера карты, CVV и срока целиком.
+/// Только маска для показа и токен эквайера. Карту вводит виджет банка,
+/// наш API её не видит — иначе это PCI DSS со всеми вытекающими.
+model PaymentMethod {
+  id        String   @id @default(cuid())
+  /// kaspi | halyk | freedom | applepay
+  provider  String
+  /// visa | mastercard | mir
+  brand     String?
+  /// последние 4 цифры, только для показа
+  last4     String
+  expMonth  Int?
+  expYear   Int?
+  /// непрозрачный токен эквайера, которым инициируется списание
+  token     String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SupportRequest {
+  id         String        @id @default(cuid())
+  subject    String
+  message    String
+  status     SupportStatus @default(OPEN)
+  answer     String?
+  createdAt  DateTime      @default(now())
+  answeredAt DateTime?
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// Вопросы и ответы для экрана «Помощь».
+model FaqEntry {
+  id        String  @id @default(cuid())
+  question  String
+  answer    String
+  /// booking | deposit | account | venue
+  topic     String  @default("booking")
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+
+  @@index([topic, sortOrder])
+}
+
+/// Одноразовые коды входа. Живут минуты, чистятся по expiresAt.
+model OtpCode {
+  id         String    @id @default(cuid())
+  phone      String
+  code       String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, expiresAt])
+}
+
+/// Кто может управлять заведением. Вход тот же — телефон и код.
+model VenueStaff {
+  id        String    @id @default(cuid())
+  role      StaffRole @default(HOST)
+  createdAt DateTime  @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, venueId])
+  @@index([venueId])
+}
+
+/// Раздел меню: закуски, горячее, напитки.
+model MenuCategory {
+  id        String  @id @default(cuid())
+  name      String
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  items MenuItem[]
+
+  @@index([venueId, sortOrder])
+}
+
+model MenuItem {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  /// цена в тенге, целыми
+  price       Int
+  /// «320 г» или «0,5 л» — что уместно для позиции
+  portion     String?
+
+  photoUrl        String?
+  illustrationKey String?
+
+  /// пометки блюда: острое, вегетарианское, халяль, хит
+  marks       String[] @default([])
+  isAvailable Boolean  @default(true)
+  sortOrder   Int      @default(0)
+
+  categoryId String
+  category   MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, isAvailable])
+  @@index([categoryId, sortOrder])
+}
+
+/// A guest review. One per user per venue — editable, not stackable.
+model Review {
+  id        String   @id @default(cuid())
+  /// 1..5
+  rating    Int
+  text      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, venueId])
+  @@index([venueId, createdAt])
+}
+
+model City {
+  id       String  @id @default(cuid())
+  slug     String  @unique
+  name     String
+  /// центр города — для карты по умолчанию, когда геолокация запрещена
+  lat      Float   @default(51.1284)
+  lng      Float   @default(71.4306)
+  timezone String  @default("Asia/Almaty")
+  venues   Venue[]
+  users    User[]
+}
+
+model Venue {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  name        String
+  category    VenueCategory
+  description String
+
+  // --- адрес -------------------------------------------------------------
+  /// Готовая строка для показа: «ул. Достык 5». Собирается из street + building.
+  address      String
+  street       String
+  building     String
+  district     String
+  /// Этаж или помещение в здании: «3 этаж ТРЦ Хан Шатыр»
+  floorNote    String?
+  /// Как найти вход — в Астане это половина успеха: «вход со двора, за аптекой»
+  entranceNote String?
+
+  // --- геометка ----------------------------------------------------------
+  lat Float
+  lng Float
+
+  // --- контакты ----------------------------------------------------------
+  phone     String
+  /// Главный канал привлечения: из шапки инстаграма ведёт ссылка на бронь
+  instagram String?
+  whatsapp  String?
+  website   String?
+
+  // --- деньги и правила --------------------------------------------------
+  /// «средний чек от», в тенге
+  avgCheck   Int
+  /// верхняя граница вилки, если её имеет смысл показывать
+  avgCheckTo Int?
+  /// 1..4 — то самое ₸ / ₸₸ / ₸₸₸ в фильтрах
+  priceLevel Int  @default(2)
+  /// депозит по умолчанию; у отдельных столов может быть свой
+  deposit    Int  @default(3000)
+
+  /// Текст «правила брони» с карточки заведения
+  bookingRules          String?
+  /// За сколько часов до брони отмена без штрафа
+  cancellationHours     Int     @default(2)
+  /// Сколько минут у администратора на ответ, прежде чем бронь протухнет
+  confirmTimeoutMinutes Int     @default(15)
+
+  rating      Float @default(0)
+  reviewCount Int   @default(0)
+
+  /// Ключ рисованной иллюстрации-заглушки, пока нет настоящих фото
+  photoKey String @default("rest")
+
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  cityId String
+  city   City   @relation(fields: [cityId], references: [id])
+
+  halls          Hall[]
+  bookings       Booking[]
+  staff          VenueStaff[]
+  menuCategories MenuCategory[]
+  menuItems      MenuItem[]
+  photos         VenuePhoto[]
+  workingHours   WorkingHours[]
+  specialDays    SpecialDay[]
+  mapRefs        VenueMapRef[]
+  tags           Tag[]
+  favoritedBy    FavoriteVenue[]
+  reviews        Review[]
+  floorPlanAudit FloorPlanAuditLog[]
+
+  @@index([cityId, category])
+  @@index([lat, lng])
+}
+
+/// Расписание по дням недели. closesAt может быть меньше opensAt —
+/// это значит закрытие после полуночи («12:00 — 02:00»).
+model WorkingHours {
+  id       String  @id @default(cuid())
+  /// 1 — понедельник … 7 — воскресенье (ISO)
+  weekday  Int
+  opensAt  String
+  closesAt String
+  isClosed Boolean @default(false)
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([venueId, weekday])
+}
+
+/// Исключения: праздники, банкеты, санитарные дни.
+model SpecialDay {
+  id       String   @id @default(cuid())
+  date     DateTime @db.Date
+  isClosed Boolean  @default(true)
+  opensAt  String?
+  closesAt String?
+  note     String?
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([venueId, date])
+}
+
+model VenuePhoto {
+  id              String    @id @default(cuid())
+  kind            PhotoKind @default(INTERIOR)
+  /// URL настоящего фото; пока не загружены — null
+  url             String?
+  /// Ключ нашей рисованной заглушки: rest | cafe | lounge | terrace | booth
+  illustrationKey String?
+  width           Int?
+  height          Int?
+  sortOrder       Int       @default(0)
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  /// Если фото конкретного стола — «любимый столик» из концепции
+  tableId String?
+  table   Table?  @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([venueId, sortOrder])
+}
+
+model Tag {
+  id   String  @id @default(cuid())
+  slug String  @unique
+  name String
+  kind TagKind
+
+  venues Venue[]
+
+  @@index([kind])
+}
+
+model VenueMapRef {
+  id         String      @id @default(cuid())
+  provider   MapProvider
+  /// id объекта у провайдера
+  externalId String?
+  /// прямая ссылка «открыть в картах»
+  url        String?
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([venueId, provider])
+}
+
+model Hall {
+  id    String   @id @default(cuid())
+  name  String
+  floor Int      @default(1)
+  kind  HallKind @default(MAIN)
+
+  /// размеры системы координат зала
+  width  Int @default(345)
+  height Int @default(486)
+
+  /// Стены, колонны, барная стойка нестандартной формы — всё, что нарисовали
+  /// в редакторе от руки. Внутренность <svg>, координаты в системе зала.
+  /// Столы и зоны здесь НЕ лежат: они структурные и кликабельные.
+  backgroundSvg String?
+
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  tables       Table[]
+  zones        Zone[]
+  plan         FloorPlan?
+  combinations TableCombination[]
+
+  @@index([venueId])
+}
+
+/// Бар, сцена, терраса, вход, окна — то, что рисуется на плане, но не бронируется.
+model Zone {
+  id    String   @id @default(cuid())
+  kind  ZoneKind
+  label String
+
+  x         Float
+  y         Float
+  width     Float
+  height    Float
+  /// градусы, по часовой стрелке
+  rotation  Float @default(0)
+  sortOrder Int   @default(0)
+
+  /// Произвольный контур: [[x,y], ...] в координатах зала.
+  /// Заполнен — рисуем полигон, пусто — прямоугольник по x/y/width/height.
+  polygon Json?
+
+  color       String?
+  description String?
+  /// Сколько гостей зона вмещает суммарно. Справочно, брони считаются по столам.
+  capacity    Int?
+
+  /// Зону можно закрыть для онлайна целиком — например, банкетный зал.
+  onlineBookable Boolean @default(true)
+  /// Свои деньги зоны; null — берём со стола, затем с заведения.
+  deposit        Int?
+  serviceFee     Int?
+  minGuests      Int?
+
+  hallId String
+  hall   Hall   @relation(fields: [hallId], references: [id], onDelete: Cascade)
+
+  @@index([hallId])
+}
+
+model Table {
+  id     String     @id @default(cuid())
+  /// номер внутри зала, он же то, что видит гость
+  number Int
+  shape  TableShape
+
+  minGuests Int @default(1)
+  maxGuests Int
+
+  /// центр стола в координатах зала
+  x        Float
+  y        Float
+  /// габариты столешницы; для круглого — диаметр в обоих полях
+  width    Float @default(46)
+  height   Float @default(46)
+  /// градусы, по часовой стрелке
+  rotation Float @default(0)
+  /// сколько стульев рисовать вокруг
+  seats    Int   @default(2)
+
+  /// характер места: «у окна», «у сцены», «терраса», «центр зала»
+  feature String
+  isVip   Boolean @default(false)
+  /// свой депозит; null — берём из заведения
+  deposit Int?
+
+  status TableStatus @default(ACTIVE)
+
+  /// Что видит гость («12», «VIP-1») и как стол зовут внутри («у колонны»).
+  /// Пусто — показываем number.
+  publicName   String?
+  internalName String?
+  /// Приставные стулья сверх maxGuests.
+  extraSeats   Int     @default(0)
+
+  minOrder        Int?
+  serviceFee      Int?
+  /// Длительность брони и правила времени. null — общие настройки заведения.
+  durationMinutes Int?
+  minLeadMinutes  Int?
+  maxHorizonDays  Int?
+
+  /// Виден ли стол в онлайн-бронировании и подтверждается ли он сам.
+  onlineBookable Boolean @default(true)
+  instantConfirm Boolean @default(false)
+  /// Чем меньше, тем раньше стол предлагается гостю.
+  priority       Int     @default(0)
+
+  /// Текст для гостя и заметка для персонала — вторая наружу не отдаётся.
+  description  String?
+  internalNote String?
+
+  /// Признаки места: window, stage, quiet, socket, stroller, wheelchair,
+  /// smoking, nonsmoking. Свободный список — заведения добавляют своё.
+  features String[] @default([])
+
+  /// Опубликованный стол с историей броней не удаляют физически: бронь
+  /// осталась бы без стола. Вместо удаления — архив.
+  archivedAt DateTime?
+
+  zoneId String?
+
+  hallId String
+  hall   Hall   @relation(fields: [hallId], references: [id], onDelete: Cascade)
+
+  bookings         Booking[]
+  photos           VenuePhoto[]
+  favoritedBy      FavoriteTable[]
+  watches          TableWatch[]
+  seatRows         TableSeat[]
+  combinationItems TableCombinationItem[]
+  blocks           TableBlock[]
+  holds            TableHold[]
+
+  @@unique([hallId, number])
+  @@index([hallId, status])
+  @@index([hallId, archivedAt])
+}
+
+model Booking {
+  id   String @id @default(cuid())
+  /// человекочитаемый код, его показывают на входе: KZ-4821
+  code String @unique
+
+  guests   Int
+  startsAt DateTime
+  endsAt   DateTime
+  comment  String?
+
+  status        BookingStatus @default(PENDING)
+  deposit       Int
+  depositStatus DepositStatus @default(NONE)
+
+  createdAt    DateTime  @default(now())
+  confirmedAt  DateTime?
+  rejectedAt   DateTime?
+  cancelledAt  DateTime?
+  /// причина отказа заведения — гость её видит
+  rejectReason String?
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  tableId String
+  table   Table  @relation(fields: [tableId], references: [id])
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id])
+
+  /// главный индекс availability: «занят ли стол в этом интервале»
+  @@index([tableId, startsAt, endsAt])
+  @@index([userId, startsAt])
+  @@index([venueId, status, startsAt])
+}
+
+// ---------------------------------------------------------------------------
+// Конструктор плана зала
+//
+// Разделение, на котором всё держится:
+//   • FloorPlan.draft — холст, каким его видит редактор. Туда падает всё:
+//     стены, декор, подложка, координаты. Меняется свободно и часто.
+//   • Table / Zone — нормализованные строки, на них ссылаются брони.
+//     Обновляются ТОЛЬКО при публикации.
+// Поэтому админ может двигать столы хоть весь день — гость видит последнюю
+// опубликованную версию и его бронь не ломается.
+// ---------------------------------------------------------------------------
+
+enum HallKind {
+  MAIN // основной зал
+  VIP
+  BANQUET // банкетный
+  BAR
+  KARAOKE
+  TERRACE
+  SMOKING
+  NONSMOKING
+}
+
+enum SeatKind {
+  CHAIR
+  ARMCHAIR
+  SOFA
+  STOOL // барный
+}
+
+enum HoldStatus {
+  ACTIVE // держим, таймер идёт
+  CONVERTED // превратилось в бронь
+  RELEASED // гость передумал
+  EXPIRED // время вышло
+}
+
+/// Схема зала: изменяемый черновик плюс история опубликованных версий.
+model FloorPlan {
+  id String @id @default(cuid())
+
+  /// Холст редактора целиком. Формат описан в docs/floorplan-format.md,
+  /// версия формата — в schemaVersion, миграции по ней.
+  draft         Json
+  schemaVersion Int  @default(1)
+
+  /// Растёт на каждое сохранение. Клиент присылает своё значение —
+  /// не совпало, значит схему поменяли параллельно, отдаём 409.
+  revision Int @default(0)
+
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  /// Что сейчас видит гость. null — схема ещё ни разу не публиковалась.
+  publishedVersionId String?           @unique
+  publishedVersion   FloorPlanVersion? @relation("Published", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+
+  hallId String @unique
+  hall   Hall   @relation(fields: [hallId], references: [id], onDelete: Cascade)
+
+  versions FloorPlanVersion[] @relation("History")
+}
+
+/// Неизменяемый снимок. Никогда не редактируется — только создаётся.
+model FloorPlanVersion {
+  id     String @id @default(cuid())
+  number Int
+
+  data          Json
+  schemaVersion Int     @default(1)
+  comment       String?
+
+  createdAt DateTime @default(now())
+  authorId  String?
+  author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  planId String
+  plan   FloorPlan @relation("History", fields: [planId], references: [id], onDelete: Cascade)
+
+  /// Обратная сторона FloorPlan.publishedVersionId.
+  publishedFor FloorPlan? @relation("Published")
+
+  @@unique([planId, number])
+  @@index([planId, createdAt])
+}
+
+/// Конкретное место за столом. Нужно, чтобы сажать гостя на стул,
+/// а не «куда-нибудь за четвёрку»: детское кресло и место для коляски
+/// отличаются, и гость про это спрашивает.
+model TableSeat {
+  id    String   @id @default(cuid())
+  index Int
+  label String?
+  kind  SeatKind @default(CHAIR)
+
+  /// Координаты ОТНОСИТЕЛЬНО центра стола: стул едет и крутится вместе
+  /// со столом, пересчитывать ничего не надо.
+  x        Float
+  y        Float
+  rotation Float @default(0)
+
+  isChildSeat  Boolean @default(false)
+  isWheelchair Boolean @default(false)
+  isBookable   Boolean @default(true)
+
+  tableId String
+  table   Table  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, index])
+}
+
+/// Заранее разрешённая сборка из нескольких столов.
+/// Автоматически столы не сдвигаются: это решение зала, а не алгоритма.
+model TableCombination {
+  id   String @id @default(cuid())
+  name String
+
+  minGuests   Int
+  maxGuests   Int
+  /// Сколько минут нужно, чтобы сдвинуть столы. Прибавляется к брони.
+  prepMinutes Int @default(0)
+
+  onlineBookable Boolean @default(true)
+  isActive       Boolean @default(true)
+  deposit        Int?
+
+  hallId String
+  hall   Hall   @relation(fields: [hallId], references: [id], onDelete: Cascade)
+
+  items TableCombinationItem[]
+  holds TableHold[]
+
+  @@unique([hallId, name])
+  @@index([hallId, isActive])
+}
+
+model TableCombinationItem {
+  id String @id @default(cuid())
+
+  combinationId String
+  combination   TableCombination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+
+  tableId String
+  table   Table  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([combinationId, tableId])
+  @@index([tableId])
+}
+
+/// Ручная блокировка: ремонт, мероприятие, «шеф просил не сажать».
+/// От брони отличается тем, что за ней нет гостя.
+model TableBlock {
+  id       String   @id @default(cuid())
+  startsAt DateTime
+  endsAt   DateTime
+  reason   String
+
+  createdAt   DateTime @default(now())
+  createdById String?
+
+  tableId String
+  table   Table  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId, startsAt, endsAt])
+}
+
+/// Временное удержание стола, пока гость заполняет форму.
+///
+/// Без него два человека, одновременно ткнувшие в один стол, оба дойдут
+/// до конца — и один получит отказ уже после ввода данных.
+model TableHold {
+  id String @id @default(cuid())
+
+  guests    Int
+  startsAt  DateTime
+  endsAt    DateTime
+  /// Когда удержание протухает. Гость видит этот таймер.
+  expiresAt DateTime
+
+  status HoldStatus @default(ACTIVE)
+
+  /// Повторный запрос с тем же ключом возвращает то же удержание,
+  /// а не создаёт второе: сеть роняет ответы, палец жмёт дважды.
+  idempotencyKey String? @unique
+
+  createdAt DateTime @default(now())
+
+  /// Гость либо анонимная сессия — держать стол можно и до входа.
+  userId     String?
+  user       User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionKey String?
+
+  tableId String?
+  table   Table?  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  combinationId String?
+  combination   TableCombination? @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+
+  @@index([tableId, status, startsAt, endsAt])
+  @@index([expiresAt, status])
+}
+
+/// Кто и что сделал со схемой. Нужен, когда «стол пропал, а я не трогал».
+model FloorPlanAuditLog {
+  id         String  @id @default(cuid())
+  action     String
+  /// hall | plan | table | zone | combination | block
+  targetType String?
+  targetId   String?
+  /// Только изменившиеся поля, без простыни целиком.
+  changes    Json?
+
+  createdAt DateTime @default(now())
+
+  venueId String
+  venue   Venue   @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  hallId  String?
+  userId  String?
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([venueId, createdAt])
+  @@index([hallId, createdAt])
+}

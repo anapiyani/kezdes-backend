@@ -1,0 +1,1282 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kezdes · конструктор зала</title>
+<style>
+  :root{
+    --brand:#0B5433; --brand-deep:#06301F; --mist:#E9F0EA; --clay:#C08243;
+    --ink:#0E1512; --muted:#6B7772; --hair:#E5E9E4; --paper:#FAFAF8;
+    --danger:#B3402F; --warn:#B07A22;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    color:var(--ink); background:var(--paper); overflow:hidden;
+  }
+  button{font:inherit;cursor:pointer}
+  input,select{font:inherit}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+
+  /* --- вход --- */
+  #gate{position:fixed;inset:0;display:grid;place-items:center;background:var(--paper);z-index:50}
+  #gate .card{width:340px;padding:28px;background:#fff;border:1px solid var(--hair);border-radius:20px}
+  #gate h1{margin:0 0 4px;font-size:22px}
+  #gate p{margin:0 0 18px;color:var(--muted);font-size:13px}
+  #gate input{width:100%;padding:12px 14px;border:1px solid var(--hair);border-radius:12px;background:var(--paper);margin-bottom:10px}
+  #gate button{width:100%;padding:13px;border:0;border-radius:12px;background:var(--brand);color:#fff;font-weight:600}
+  #gate .hint{margin-top:12px;font-size:12px;color:var(--muted);text-align:center}
+  .err{color:var(--danger);font-size:12.5px;margin-bottom:8px;min-height:16px}
+
+  /* --- каркас --- */
+  #app{display:none;grid-template-rows:52px 1fr;height:100%}
+  #app.on{display:grid}
+  header{
+    display:flex;align-items:center;gap:10px;padding:0 14px;
+    border-bottom:1px solid var(--hair);background:#fff
+  }
+  header .sep{width:1px;height:22px;background:var(--hair)}
+  header .grow{flex:1}
+  select.hall{padding:7px 10px;border:1px solid var(--hair);border-radius:9px;background:var(--paper);max-width:210px}
+  .btn{padding:7px 12px;border:1px solid var(--hair);border-radius:9px;background:#fff;color:var(--ink)}
+  .btn:hover{background:var(--paper)}
+  .btn[disabled]{opacity:.45;cursor:default}
+  .btn.primary{background:var(--brand);color:#fff;border-color:var(--brand);font-weight:600}
+  .btn.ghost{border:0;background:transparent;color:var(--muted);padding:7px 8px}
+  .status{font-size:12.5px;color:var(--muted);min-width:112px}
+  .status.dirty{color:var(--clay)}
+  .status.saved{color:var(--brand)}
+  .status.error{color:var(--danger)}
+
+  main{display:grid;grid-template-columns:186px 1fr 288px;min-height:0}
+  aside{background:#fff;overflow:auto;min-height:0}
+  aside.left{border-right:1px solid var(--hair);padding:10px}
+  aside.right{border-left:1px solid var(--hair)}
+  .group{margin-bottom:14px}
+  .group h3{
+    margin:0 0 7px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)
+  }
+  .tools{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .tool{
+    padding:8px 6px;border:1px solid var(--hair);border-radius:9px;background:var(--paper);
+    font-size:11.5px;text-align:center;color:var(--ink)
+  }
+  .tool:hover{border-color:var(--brand);color:var(--brand)}
+
+  #stage{position:relative;background:#F3F4F1;overflow:hidden;min-height:0}
+  canvas{display:block;touch-action:none}
+  #zoombar{
+    position:absolute;left:12px;bottom:12px;display:flex;gap:4px;align-items:center;
+    background:#fff;border:1px solid var(--hair);border-radius:10px;padding:4px
+  }
+  #zoombar button{border:0;background:transparent;padding:4px 8px;border-radius:7px}
+  #zoombar button:hover{background:var(--paper)}
+  #zoomval{font-size:12px;color:var(--muted);min-width:44px;text-align:center}
+  #hintbar{
+    position:absolute;right:12px;bottom:12px;font-size:11.5px;color:var(--muted);
+    background:#fff;border:1px solid var(--hair);border-radius:9px;padding:5px 9px
+  }
+
+  .panel{padding:12px;border-bottom:1px solid var(--hair)}
+  .row{display:flex;gap:8px;align-items:center;margin-bottom:7px}
+  .row label{width:88px;font-size:12px;color:var(--muted);flex:none}
+  .row input,.row select{
+    flex:1;min-width:0;padding:6px 8px;border:1px solid var(--hair);border-radius:8px;background:var(--paper)
+  }
+  .row input[type=checkbox]{flex:none;width:16px;height:16px}
+  .empty{color:var(--muted);font-size:12.5px;padding:6px 0}
+
+  .layer{
+    display:flex;align-items:center;gap:7px;padding:5px 7px;border-radius:8px;font-size:12.5px;cursor:pointer
+  }
+  .layer:hover{background:var(--paper)}
+  .layer.sel{background:var(--mist);color:var(--brand-deep);font-weight:600}
+  .layer .k{color:var(--muted);font-size:11px;margin-left:auto}
+
+  .issue{
+    display:flex;gap:7px;padding:6px 7px;border-radius:8px;font-size:12px;cursor:pointer;align-items:flex-start
+  }
+  .issue:hover{background:var(--paper)}
+  .issue .dot{width:7px;height:7px;border-radius:50%;margin-top:5px;flex:none}
+  .issue.error .dot{background:var(--danger)}
+  .issue.warning .dot{background:var(--warn)}
+
+  dialog{border:0;border-radius:18px;padding:0;width:440px;max-width:92vw;box-shadow:0 24px 60px rgba(0,0,0,.22)}
+  dialog::backdrop{background:rgba(14,21,18,.35)}
+  .modal{padding:20px}
+  .modal h2{margin:0 0 4px;font-size:17px}
+  .modal p{margin:0 0 14px;color:var(--muted);font-size:12.5px}
+  .modal .foot{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+  .vlist{max-height:280px;overflow:auto}
+  .vrow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-top:1px solid var(--hair);font-size:13px}
+  .vrow .who{color:var(--muted);font-size:11.5px}
+  .badge{font-size:10.5px;padding:2px 7px;border-radius:999px;background:var(--mist);color:var(--brand)}
+
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(80px);
+    background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;
+    opacity:0;transition:.22s;pointer-events:none;z-index:60;max-width:70vw
+  }
+  #toast.on{opacity:1;transform:translateX(-50%)}
+  #toast.bad{background:var(--danger)}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <div class="card">
+    <h1>Конструктор зала</h1>
+    <p>Вход для сотрудника заведения</p>
+    <div class="err" id="gate-err"></div>
+    <input id="phone" placeholder="+7 701 000 00 02" value="+77010000002" autocomplete="off">
+    <input id="code" placeholder="код из SMS" value="0000" autocomplete="off">
+    <button id="gate-go">Войти</button>
+    <div class="hint">Пока SMS не подключены — код 0000</div>
+  </div>
+</div>
+
+<div id="app">
+  <header>
+    <strong style="font-size:14.5px">Kezdes</strong>
+    <select class="hall" id="venue"></select>
+    <select class="hall" id="hall"></select>
+    <div class="sep"></div>
+    <button class="btn ghost" id="undo" title="Ctrl+Z">↶</button>
+    <button class="btn ghost" id="redo" title="Ctrl+Shift+Z">↷</button>
+    <div class="sep"></div>
+    <label style="font-size:12.5px;color:var(--muted);display:flex;gap:5px;align-items:center">
+      <input type="checkbox" id="snap" checked> сетка
+    </label>
+    <div class="grow"></div>
+    <div class="status" id="status">—</div>
+    <button class="btn" id="validate">Проверить</button>
+    <button class="btn" id="versions">Версии</button>
+    <button class="btn" id="save">Сохранить</button>
+    <button class="btn primary" id="publish">Опубликовать</button>
+  </header>
+
+  <main>
+    <aside class="left">
+      <div class="group">
+        <h3>Столы</h3>
+        <div class="tools" id="tools-tables"></div>
+      </div>
+      <div class="group">
+        <h3>Зоны</h3>
+        <div class="tools" id="tools-zones"></div>
+      </div>
+      <div class="group">
+        <h3>Архитектура</h3>
+        <div class="tools" id="tools-arch"></div>
+      </div>
+      <div class="group">
+        <h3>Обстановка</h3>
+        <div class="tools" id="tools-decor"></div>
+      </div>
+    </aside>
+
+    <div id="stage">
+      <canvas id="cv"></canvas>
+      <div id="zoombar">
+        <button id="zoom-out">−</button>
+        <div id="zoomval" class="mono">100%</div>
+        <button id="zoom-in">+</button>
+        <button id="zoom-fit" title="Вписать">⤢</button>
+      </div>
+      <div id="hintbar">Space+тяни — двигать холст · Delete — удалить · Alt+тяни — копия</div>
+    </div>
+
+    <aside class="right">
+      <div class="panel" id="props"></div>
+      <div class="panel">
+        <h3 style="margin:0 0 7px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Объекты</h3>
+        <div id="layers"></div>
+      </div>
+      <div class="panel">
+        <h3 style="margin:0 0 7px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Проверка</h3>
+        <div id="issues" class="empty">Нажмите «Проверить»</div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<dialog id="dlg"><div class="modal" id="dlg-body"></div></dialog>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const API = '/api';
+const $ = (s) => document.querySelector(s);
+
+// ---------------------------------------------------------------------------
+// Состояние
+// ---------------------------------------------------------------------------
+const S = {
+  token: localStorage.getItem('kezdes.token') || null,
+  venues: [], venue: null, halls: [], hall: null,
+  canvas: null,          // {schemaVersion,width,height,grid,objects}
+  revision: 0,
+  selection: new Set(),
+  zoom: 1, panX: 0, panY: 0,
+  undo: [], redo: [],
+  dirty: false, saving: false,
+  issues: null,
+};
+
+// ---------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(API + path, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
+  if (!res.ok) throw Object.assign(new Error(msgOf(data)), { status: res.status, data });
+  return data;
+}
+// Nest кладёт объект-ошибку внутрь message — разворачиваем, чтобы не показывать [object Object].
+function msgOf(d) {
+  const m = d && d.message;
+  if (typeof m === 'string') return m;
+  if (m && typeof m.message === 'string') return m.message;
+  return 'Ошибка запроса';
+}
+function payloadOf(e) {
+  const m = e.data && e.data.message;
+  return (m && typeof m === 'object') ? m : (e.data || {});
+}
+
+function toast(text, bad) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.className = 'on' + (bad ? ' bad' : '');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.className = ''), 2600);
+}
+
+// ---------------------------------------------------------------------------
+// Вход
+// ---------------------------------------------------------------------------
+$('#gate-go').onclick = async () => {
+  const phone = $('#phone').value.replace(/[^\d+]/g, '');
+  const code = $('#code').value.trim();
+  $('#gate-err').textContent = '';
+  try {
+    await api('/auth/request-code', { method: 'POST', body: { phone } });
+    const r = await api('/auth/verify', { method: 'POST', body: { phone, code } });
+    S.token = r.accessToken;
+    localStorage.setItem('kezdes.token', S.token);
+    await boot();
+  } catch (e) {
+    $('#gate-err').textContent = e.message;
+  }
+};
+
+async function boot() {
+  try {
+    S.venues = await api('/admin/venues');
+  } catch {
+    // Токен протух — обратно на экран входа.
+    localStorage.removeItem('kezdes.token');
+    S.token = null;
+    return;
+  }
+  if (!S.venues.length) { $('#gate-err').textContent = 'Вы не сотрудник ни одного заведения'; return; }
+  $('#gate').style.display = 'none';
+  $('#app').classList.add('on');
+  // Размер холста берётся у контейнера, а тот до показа #app равен нулю —
+  // при перезагрузке с сохранённым токеном схема рисовалась в пустоту.
+  resize();
+
+  $('#venue').innerHTML = S.venues.map((v) => `<option value="${v.slug}">${esc(v.name)}</option>`).join('');
+  $('#venue').onchange = () => selectVenue($('#venue').value);
+  $('#hall').onchange = () => openHall($('#hall').value);
+  await selectVenue(S.venues[0].slug);
+}
+
+async function selectVenue(slug) {
+  S.venue = slug;
+  S.halls = await api(`/admin/venues/${slug}/halls`);
+  if (!S.halls.length) {
+    $('#hall').innerHTML = '<option>нет залов</option>';
+    S.canvas = null; draw(); return;
+  }
+  $('#hall').innerHTML = S.halls
+    .map((h) => `<option value="${h.id}">${esc(h.name)} · ${h.floor} этаж</option>`).join('');
+  await openHall(S.halls[0].id);
+}
+
+async function openHall(hallId) {
+  if (S.dirty && !confirm('В черновике есть несохранённые изменения. Уйти?')) return;
+  S.hall = hallId;
+  const d = await api(planPath());
+  S.canvas = d.canvas;
+  S.revision = d.revision;
+  S.undo = []; S.redo = []; S.selection.clear();
+  S.dirty = false; S.issues = null;
+  setStatus(d.published ? `версия ${d.published.number}` : 'не опубликовано');
+  fit();
+  renderAll();
+}
+
+const planPath = () => `/admin/venues/${S.venue}/halls/${S.hall}/plan`;
+
+// ---------------------------------------------------------------------------
+// Каталог объектов
+// ---------------------------------------------------------------------------
+const TABLE_TOOLS = [
+  { kind: 'table', label: 'Круглый', shape: 'ROUND', w: 46, h: 46, seats: 2, max: 2 },
+  { kind: 'table', label: 'Квадрат', shape: 'SQUARE', w: 44, h: 44, seats: 4, max: 4 },
+  { kind: 'table', label: 'Прямоуг.', shape: 'RECT', w: 80, h: 46, seats: 6, max: 6 },
+  { kind: 'table', label: 'Диван', shape: 'BOOTH', w: 76, h: 40, seats: 4, max: 4 },
+];
+const ZONE_TOOLS = [
+  { kind: 'zone', label: 'Терраса', zk: 'TERRACE' },
+  { kind: 'zone', label: 'Бар', zk: 'BAR' },
+  { kind: 'zone', label: 'Сцена', zk: 'STAGE' },
+  { kind: 'zone', label: 'Окна', zk: 'WINDOWS' },
+];
+const ARCH_TOOLS = [
+  { kind: 'wall', label: 'Стена', w: 8, h: 140 },
+  { kind: 'door', label: 'Дверь', w: 34, h: 8 },
+  { kind: 'window', label: 'Окно', w: 60, h: 6 },
+  { kind: 'column', label: 'Колонна', w: 18, h: 18 },
+  { kind: 'stairs', label: 'Лестница', w: 40, h: 60 },
+  { kind: 'entrance', label: 'Вход', w: 40, h: 14 },
+];
+const DECOR_TOOLS = [
+  { kind: 'bar', label: 'Барная', w: 120, h: 28 },
+  { kind: 'stage', label: 'Сцена', w: 90, h: 50 },
+  { kind: 'dancefloor', label: 'Танцпол', w: 90, h: 90 },
+  { kind: 'kitchen', label: 'Кухня', w: 80, h: 60 },
+  { kind: 'toilet', label: 'Туалет', w: 44, h: 40 },
+  { kind: 'wardrobe', label: 'Гардероб', w: 60, h: 30 },
+  { kind: 'plant', label: 'Растение', w: 20, h: 20 },
+  { kind: 'text', label: 'Надпись', w: 80, h: 20 },
+];
+function paintTools() {
+  const put = (sel, list) => {
+    $(sel).innerHTML = list.map((t, i) => `<button class="tool" data-g="${sel}" data-i="${i}">${t.label}</button>`).join('');
+  };
+  put('#tools-tables', TABLE_TOOLS);
+  put('#tools-zones', ZONE_TOOLS);
+  put('#tools-arch', ARCH_TOOLS);
+  put('#tools-decor', DECOR_TOOLS);
+  document.querySelectorAll('.tool').forEach((b) => {
+    b.onclick = () => {
+      const map = { '#tools-tables': TABLE_TOOLS, '#tools-zones': ZONE_TOOLS, '#tools-arch': ARCH_TOOLS, '#tools-decor': DECOR_TOOLS };
+      addObject(map[b.dataset.g][+b.dataset.i]);
+    };
+  });
+}
+paintTools();
+
+let idSeq = 1;
+const newId = (k) => `${k}-${Date.now().toString(36)}-${idSeq++}`;
+
+function nextTableNumber() {
+  const used = new Set(S.canvas.objects.filter((o) => o.kind === 'table').map((o) => o.table.number));
+  let n = 1;
+  while (used.has(n)) n++;
+  return n;
+}
+
+function addObject(tool) {
+  if (!S.canvas) return;
+  push();
+  // Новый объект появляется в центре видимой области, а не в углу схемы:
+  // иначе после zoom его приходится искать.
+  const c = viewCenter();
+  const o = {
+    id: newId(tool.kind), kind: tool.kind,
+    x: snap(c.x), y: snap(c.y),
+    width: tool.w || 90, height: tool.h || 70, rotation: 0,
+  };
+  if (tool.kind === 'table') {
+    o.width = tool.w; o.height = tool.h;
+    o.table = {
+      number: nextTableNumber(), shape: tool.shape,
+      minGuests: 1, maxGuests: tool.max, extraSeats: 0,
+      feature: 'центр зала', features: [],
+      onlineBookable: true, instantConfirm: false, priority: 0, isVip: false,
+      seatLayout: { count: tool.seats },
+    };
+  }
+  if (tool.kind === 'zone') {
+    o.width = 120; o.height = 90;
+    o.zone = { kind: tool.zk, label: tool.label, onlineBookable: true, sortOrder: 0 };
+  }
+  if (tool.kind === 'wall') o.points = [[0, 0], [0, tool.h]];
+  if (tool.kind === 'text') o.text = { value: 'Надпись', size: 13 };
+  S.canvas.objects.push(o);
+  S.selection = new Set([o.id]);
+  markDirty();
+  renderAll();
+}
+
+// ---------------------------------------------------------------------------
+// История
+// ---------------------------------------------------------------------------
+// Снимок целиком: схема маленькая, а diff по объектам дал бы больше кода,
+// чем пользы. Один жест = один шаг истории, поэтому push() зовётся
+// в начале действия, а не на каждое движение мыши.
+function push() {
+  if (!S.canvas) return;
+  S.undo.push(JSON.stringify(S.canvas));
+  if (S.undo.length > 120) S.undo.shift();
+  S.redo.length = 0;
+}
+function undo() {
+  if (!S.undo.length) return;
+  S.redo.push(JSON.stringify(S.canvas));
+  S.canvas = JSON.parse(S.undo.pop());
+  markDirty(); renderAll();
+}
+function redo() {
+  if (!S.redo.length) return;
+  S.undo.push(JSON.stringify(S.canvas));
+  S.canvas = JSON.parse(S.redo.pop());
+  markDirty(); renderAll();
+}
+
+// ---------------------------------------------------------------------------
+// Холст
+// ---------------------------------------------------------------------------
+const cv = $('#cv');
+const ctx = cv.getContext('2d');
+
+function resize() {
+  const st = $('#stage');
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = st.clientWidth * dpr;
+  cv.height = st.clientHeight * dpr;
+  cv.style.width = st.clientWidth + 'px';
+  cv.style.height = st.clientHeight + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+window.addEventListener('resize', resize);
+
+const toScreen = (x, y) => ({ x: x * S.zoom + S.panX, y: y * S.zoom + S.panY });
+const toPlan = (x, y) => ({ x: (x - S.panX) / S.zoom, y: (y - S.panY) / S.zoom });
+function viewCenter() {
+  const st = $('#stage');
+  return toPlan(st.clientWidth / 2, st.clientHeight / 2);
+}
+function snap(v) {
+  if (!$('#snap').checked) return Math.round(v * 10) / 10;
+  const g = S.canvas?.grid || 5;
+  return Math.round(v / g) * g;
+}
+function fit() {
+  if (!S.canvas) return;
+  const st = $('#stage');
+  const pad = 40;
+  const z = Math.min(
+    (st.clientWidth - pad * 2) / S.canvas.width,
+    (st.clientHeight - pad * 2) / S.canvas.height,
+  );
+  S.zoom = Math.max(0.2, Math.min(z, 4));
+  S.panX = (st.clientWidth - S.canvas.width * S.zoom) / 2;
+  S.panY = (st.clientHeight - S.canvas.height * S.zoom) / 2;
+  draw();
+}
+
+const COLORS = {
+  zone:       { fill: 'rgba(11,84,51,.07)', stroke: 'rgba(11,84,51,.35)' },
+  wall:       { fill: '#3D453F', stroke: '#3D453F' },
+  door:       { fill: '#C9A227', stroke: '#9C7C1C' },
+  window:     { fill: '#8FB6D6', stroke: '#6E97B8' },
+  column:     { fill: '#9AA39D', stroke: '#7E8781' },
+  stairs:     { fill: '#B7BEB8', stroke: '#909892' },
+  entrance:   { fill: '#C08243', stroke: '#9C6832' },
+  exit:       { fill: '#C08243', stroke: '#9C6832' },
+  'emergency-exit': { fill: '#B3402F', stroke: '#8E3325' },
+  bar:        { fill: '#6E5136', stroke: '#4F3A26' },
+  stage:      { fill: '#7A6B93', stroke: '#5C5070' },
+  dancefloor: { fill: '#D8D3E4', stroke: '#B0A8C4' },
+  kitchen:    { fill: '#C7CEC7', stroke: '#9EA79E' },
+  toilet:     { fill: '#BFD3D9', stroke: '#96AEB6' },
+  wardrobe:   { fill: '#C9BFAE', stroke: '#A49883' },
+  cashier:    { fill: '#C9BFAE', stroke: '#A49883' },
+  plant:      { fill: '#7FA86B', stroke: '#5F8450' },
+  decor:      { fill: '#D6D2C8', stroke: '#AEA99D' },
+  sofa:       { fill: '#B7A99A', stroke: '#95877A' },
+  text:       { fill: 'transparent', stroke: 'transparent' },
+  image:      { fill: '#E4E4E0', stroke: '#C3C3BE' },
+};
+
+function draw() {
+  const st = $('#stage');
+  ctx.clearRect(0, 0, st.clientWidth, st.clientHeight);
+  if (!S.canvas) return;
+
+  // Рабочая область
+  const o = toScreen(0, 0);
+  const w = S.canvas.width * S.zoom, h = S.canvas.height * S.zoom;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(o.x, o.y, w, h);
+
+  // Сетка
+  const g = (S.canvas.grid || 5) * S.zoom;
+  if (g > 4) {
+    ctx.strokeStyle = '#EFF1EE';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= S.canvas.width; x += S.canvas.grid || 5) {
+      const p = toScreen(x, 0);
+      ctx.moveTo(Math.round(p.x) + .5, o.y); ctx.lineTo(Math.round(p.x) + .5, o.y + h);
+    }
+    for (let y = 0; y <= S.canvas.height; y += S.canvas.grid || 5) {
+      const p = toScreen(0, y);
+      ctx.moveTo(o.x, Math.round(p.y) + .5); ctx.lineTo(o.x + w, Math.round(p.y) + .5);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#D8DCD6';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(o.x + .5, o.y + .5, w, h);
+
+  // Зоны рисуются первыми — они подложка и не должны перекрывать столы.
+  const order = [...S.canvas.objects].sort((a, b) => rank(a) - rank(b));
+  for (const ob of order) if (!ob.hidden) drawObject(ob);
+
+  for (const ob of order) if (S.selection.has(ob.id)) drawSelection(ob);
+}
+const rank = (o) => (o.kind === 'zone' ? 0 : o.kind === 'table' ? 2 : 1);
+
+function drawObject(ob) {
+  const p = toScreen(ob.x, ob.y);
+  const w = ob.width * S.zoom, h = ob.height * S.zoom;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (ob.rotation) ctx.rotate((ob.rotation * Math.PI) / 180);
+  ctx.globalAlpha = ob.opacity ?? 1;
+
+  if (ob.kind === 'table') drawTable(ob, w, h);
+  else if (ob.kind === 'zone') drawZone(ob, w, h);
+  else if (ob.kind === 'text') {
+    ctx.fillStyle = '#0E1512';
+    ctx.font = `600 ${(ob.text?.size || 13) * S.zoom}px -apple-system,sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(ob.text?.value || 'Надпись', 0, 0);
+  } else {
+    const c = COLORS[ob.kind] || COLORS.decor;
+    ctx.fillStyle = c.fill; ctx.strokeStyle = c.stroke; ctx.lineWidth = 1;
+    roundRect(-w / 2, -h / 2, w, h, Math.min(4 * S.zoom, 6));
+    ctx.fill(); ctx.stroke();
+    if (S.zoom > .8 && h > 16) {
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.font = `${Math.min(10, 9 * S.zoom)}px -apple-system,sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(RU[ob.kind] || ob.kind, 0, 0);
+    }
+  }
+  ctx.restore();
+}
+
+function drawTable(ob, w, h) {
+  const t = ob.table;
+  // Стулья — под столешницей, иначе они «стоят на столе».
+  const seats = seatsOf(ob);
+  ctx.fillStyle = '#C9CFC9';
+  for (const s of seats) {
+    const r = 5 * S.zoom;
+    ctx.beginPath();
+    ctx.arc(s.x * S.zoom, s.y * S.zoom, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = t.isVip ? '#F3E7D5' : '#EDEFEB';
+  ctx.strokeStyle = t.isVip ? '#C08243' : '#B9C0B8';
+  ctx.lineWidth = 1.2;
+  if (t.shape === 'ROUND') {
+    ctx.beginPath(); ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+  } else {
+    roundRect(-w / 2, -h / 2, w, h, t.shape === 'BOOTH' ? 3 * S.zoom : 5 * S.zoom);
+    ctx.fill(); ctx.stroke();
+    if (t.shape === 'BOOTH') {
+      ctx.fillStyle = '#B7A99A';
+      ctx.fillRect(-w / 2, -h / 2, w, Math.max(3, h * .28));
+    }
+  }
+  if (!t.onlineBookable) {
+    // Не бронируется онлайн — штриховка, а не просто другой цвет:
+    // состояние не должно передаваться только цветом.
+    ctx.save(); ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
+    ctx.strokeStyle = 'rgba(107,119,114,.5)'; ctx.lineWidth = 1;
+    for (let i = -h; i < w + h; i += 6) {
+      ctx.beginPath(); ctx.moveTo(-w / 2 + i, -h / 2); ctx.lineTo(-w / 2 + i - h, h / 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (S.zoom > .55) {
+    ctx.fillStyle = '#0E1512';
+    ctx.font = `700 ${Math.max(9, 11 * S.zoom)}px ui-monospace,monospace`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(t.publicName || t.number), 0, 0);
+  }
+}
+
+function drawZone(ob, w, h) {
+  ctx.fillStyle = ob.zone?.color ? hexA(ob.zone.color, .12) : COLORS.zone.fill;
+  ctx.strokeStyle = ob.zone?.color || COLORS.zone.stroke;
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([6, 4]);
+  roundRect(-w / 2, -h / 2, w, h, 8);
+  ctx.fill(); ctx.stroke();
+  ctx.setLineDash([]);
+  if (S.zoom > .5) {
+    ctx.fillStyle = ob.zone?.color || '#0B5433';
+    ctx.font = `600 ${Math.max(9, 10 * S.zoom)}px -apple-system,sans-serif`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(ob.zone?.label || 'Зона', -w / 2 + 6, -h / 2 + 5);
+  }
+}
+
+function drawSelection(ob) {
+  const p = toScreen(ob.x, ob.y);
+  const w = ob.width * S.zoom, h = ob.height * S.zoom;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (ob.rotation) ctx.rotate((ob.rotation * Math.PI) / 180);
+  ctx.strokeStyle = '#0B5433'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(-w / 2 - 2, -h / 2 - 2, w + 4, h + 4);
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0B5433';
+  for (const [hx, hy] of handles(w, h)) {
+    ctx.beginPath(); ctx.rect(hx - 4, hy - 4, 8, 8); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+const handles = (w, h) => [
+  [-w / 2 - 2, -h / 2 - 2], [w / 2 + 2, -h / 2 - 2],
+  [-w / 2 - 2, h / 2 + 2], [w / 2 + 2, h / 2 + 2],
+];
+
+function roundRect(x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function hexA(hex, a) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// Копия серверной раскладки: редактор обязан показывать ровно то,
+// что посчитает бэкенд при публикации.
+function layoutSeats(shape, w, h, layout) {
+  const count = Math.max(0, Math.min(layout.count || 0, 40));
+  if (!count) return [];
+  const gap = layout.gap ?? 14;
+  if (shape === 'ROUND') {
+    const r = Math.max(w, h) / 2 + gap;
+    return Array.from({ length: count }, (_, i) => {
+      const a = (2 * Math.PI * i) / count - Math.PI / 2;
+      return { x: r * Math.cos(a), y: r * Math.sin(a) };
+    });
+  }
+  const sides = layout.sides?.length ? layout.sides : ['top', 'bottom', 'left', 'right'];
+  const len = (s) => (s === 'top' || s === 'bottom' ? w : h);
+  const total = sides.reduce((a, s) => a + len(s), 0);
+  const quota = sides.map((s) => (count * len(s)) / total);
+  const per = quota.map(Math.floor);
+  let left = count - per.reduce((a, b) => a + b, 0);
+  [...quota.keys()]
+    .sort((a, b) => (quota[b] % 1) - (quota[a] % 1))
+    .forEach((i) => { if (left > 0) { per[i]++; left--; } });
+  const out = [];
+  sides.forEach((side, si) => {
+    for (let i = 0; i < per[si]; i++) {
+      const t = (i + 0.5) / per[si] - 0.5;
+      out.push(
+        side === 'top' ? { x: t * w, y: -h / 2 - gap }
+        : side === 'bottom' ? { x: t * w, y: h / 2 + gap }
+        : side === 'left' ? { x: -w / 2 - gap, y: t * h }
+        : { x: w / 2 + gap, y: t * h });
+    }
+  });
+  return out;
+}
+function seatsOf(ob) {
+  const t = ob.table;
+  if (!t) return [];
+  if (t.seats?.length) return t.seats;
+  if (t.seatLayout) return layoutSeats(t.shape, ob.width, ob.height, t.seatLayout);
+  return [];
+}
+
+// ---------------------------------------------------------------------------
+// Мышь
+// ---------------------------------------------------------------------------
+let drag = null, spaceDown = false;
+
+cv.addEventListener('pointerdown', (e) => {
+  if (!S.canvas) return;
+  cv.setPointerCapture(e.pointerId);
+  const rect = cv.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+
+  if (spaceDown || e.button === 1) {
+    drag = { mode: 'pan', sx, sy, panX: S.panX, panY: S.panY };
+    return;
+  }
+
+  const hit = hitTest(sx, sy);
+  const handle = hitHandle(sx, sy);
+
+  if (handle) {
+    push();
+    drag = { mode: 'resize', corner: handle.corner, id: handle.id, start: toPlan(sx, sy),
+             box: { ...pick(byId(handle.id)) } };
+    return;
+  }
+
+  if (!hit) {
+    if (!e.shiftKey) S.selection.clear();
+    drag = { mode: 'marquee', from: toPlan(sx, sy), to: toPlan(sx, sy) };
+    renderSide(); draw();
+    return;
+  }
+
+  if (e.shiftKey) {
+    S.selection.has(hit.id) ? S.selection.delete(hit.id) : S.selection.add(hit.id);
+  } else if (!S.selection.has(hit.id)) {
+    S.selection = new Set([hit.id]);
+  }
+  push();
+  // Alt превращает перетаскивание в копирование — так быстрее всего
+  // расставить ряд одинаковых столов.
+  if (e.altKey) duplicateSelection();
+  drag = {
+    mode: 'move', start: toPlan(sx, sy),
+    origin: [...S.selection].map((id) => { const o = byId(id); return { id, x: o.x, y: o.y }; }),
+    moved: false,
+  };
+  renderSide(); draw();
+});
+
+cv.addEventListener('pointermove', (e) => {
+  const rect = cv.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (!drag) {
+    cv.style.cursor = spaceDown ? 'grab' : (hitHandle(sx, sy) ? 'nwse-resize' : (hitTest(sx, sy) ? 'move' : 'default'));
+    return;
+  }
+  if (drag.mode === 'pan') {
+    S.panX = drag.panX + (sx - drag.sx);
+    S.panY = drag.panY + (sy - drag.sy);
+    draw(); return;
+  }
+  const p = toPlan(sx, sy);
+  if (drag.mode === 'move') {
+    const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+    if (Math.abs(dx) > .5 || Math.abs(dy) > .5) drag.moved = true;
+    for (const o of drag.origin) {
+      const ob = byId(o.id);
+      if (!ob || ob.locked) continue;
+      ob.x = snap(o.x + dx); ob.y = snap(o.y + dy);
+    }
+    draw(); return;
+  }
+  if (drag.mode === 'resize') {
+    const ob = byId(drag.id);
+    const b = drag.box;
+    const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+    const sgnX = drag.corner.includes('e') ? 1 : -1;
+    const sgnY = drag.corner.includes('s') ? 1 : -1;
+    let w = Math.max(8, b.width + sgnX * dx * 2);
+    let h = Math.max(8, b.height + sgnY * dy * 2);
+    if (e.shiftKey) { const k = Math.max(w / b.width, h / b.height); w = b.width * k; h = b.height * k; }
+    ob.width = snap(w); ob.height = snap(h);
+    draw(); return;
+  }
+  if (drag.mode === 'marquee') {
+    drag.to = p;
+    draw(); drawMarquee(); return;
+  }
+});
+
+cv.addEventListener('pointerup', () => {
+  if (drag?.mode === 'marquee') {
+    const a = drag.from, b = drag.to;
+    const r = { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) };
+    if (Math.abs(r.x2 - r.x1) > 3) {
+      for (const o of S.canvas.objects) {
+        if (o.x > r.x1 && o.x < r.x2 && o.y > r.y1 && o.y < r.y2) S.selection.add(o.id);
+      }
+    }
+  }
+  // Сеть трогаем только по завершении жеста, а не на каждый pointermove.
+  if (drag && (drag.mode === 'move' ? drag.moved : drag.mode === 'resize')) markDirty();
+  drag = null;
+  renderSide(); draw();
+});
+
+function drawMarquee() {
+  const a = toScreen(drag.from.x, drag.from.y), b = toScreen(drag.to.x, drag.to.y);
+  ctx.save();
+  ctx.strokeStyle = '#0B5433'; ctx.fillStyle = 'rgba(11,84,51,.07)';
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = cv.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  const before = toPlan(sx, sy);
+  const k = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  S.zoom = Math.max(0.2, Math.min(6, S.zoom * k));
+  const after = toPlan(sx, sy);
+  S.panX += (after.x - before.x) * S.zoom;
+  S.panY += (after.y - before.y) * S.zoom;
+  showZoom(); draw();
+}, { passive: false });
+
+function hitTest(sx, sy) {
+  const p = toPlan(sx, sy);
+  const order = [...S.canvas.objects].sort((a, b) => rank(b) - rank(a));
+  for (const o of order) {
+    if (o.hidden || o.locked) continue;
+    if (inside(o, p)) return o;
+  }
+  return null;
+}
+function inside(o, p) {
+  let dx = p.x - o.x, dy = p.y - o.y;
+  if (o.rotation) {
+    const a = (-o.rotation * Math.PI) / 180;
+    const rx = dx * Math.cos(a) - dy * Math.sin(a);
+    const ry = dx * Math.sin(a) + dy * Math.cos(a);
+    dx = rx; dy = ry;
+  }
+  return Math.abs(dx) <= o.width / 2 && Math.abs(dy) <= o.height / 2;
+}
+function hitHandle(sx, sy) {
+  for (const id of S.selection) {
+    const o = byId(id); if (!o) continue;
+    const p = toScreen(o.x, o.y);
+    const w = o.width * S.zoom, h = o.height * S.zoom;
+    const names = ['nw', 'ne', 'sw', 'se'];
+    handles(w, h).forEach(([hx, hy], i) => {
+      if (Math.abs(sx - (p.x + hx)) < 7 && Math.abs(sy - (p.y + hy)) < 7) {
+        hitHandle.found = { id, corner: names[i] };
+      }
+    });
+    if (hitHandle.found) { const f = hitHandle.found; hitHandle.found = null; return f; }
+  }
+  return null;
+}
+const byId = (id) => S.canvas.objects.find((o) => o.id === id);
+const pick = (o) => ({ x: o.x, y: o.y, width: o.width, height: o.height });
+
+function duplicateSelection() {
+  const copies = [];
+  for (const id of S.selection) {
+    const src = byId(id); if (!src) continue;
+    const c = JSON.parse(JSON.stringify(src));
+    c.id = newId(c.kind);
+    c.x += 10; c.y += 10;
+    // Копия стола получает свободный номер сразу: два стола с одним номером
+    // публикацию всё равно не пройдут.
+    if (c.table) { c.table.number = nextTableNumber(); c.table.tableId = undefined; }
+    if (c.zone) c.zone.zoneId = undefined;
+    S.canvas.objects.push(c);
+    copies.push(c.id);
+  }
+  S.selection = new Set(copies);
+}
+
+// ---------------------------------------------------------------------------
+// Клавиатура
+// ---------------------------------------------------------------------------
+document.addEventListener('keydown', (e) => {
+  // В полях ввода горячие клавиши не работают — иначе Delete стирает столы,
+  // пока человек правит номер.
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+  if (!S.canvas) return;
+
+  if (e.code === 'Space') { spaceDown = true; cv.style.cursor = 'grab'; e.preventDefault(); return; }
+  const mod = e.metaKey || e.ctrlKey;
+
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+  if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); push(); duplicateSelection(); markDirty(); renderAll(); return; }
+  if (mod && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    S.selection = new Set(S.canvas.objects.filter((o) => !o.locked).map((o) => o.id));
+    renderAll(); return;
+  }
+  if (e.key === 'Escape') { S.selection.clear(); renderAll(); return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (!S.selection.size) return;
+    e.preventDefault(); push();
+    S.canvas.objects = S.canvas.objects.filter((o) => !S.selection.has(o.id));
+    S.selection.clear(); markDirty(); renderAll(); return;
+  }
+  if (e.key.startsWith('Arrow') && S.selection.size) {
+    e.preventDefault(); push();
+    const step = e.shiftKey ? 10 : (S.canvas.grid || 5);
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    for (const id of S.selection) { const o = byId(id); o.x += dx; o.y += dy; }
+    markDirty(); draw(); renderSide();
+  }
+});
+document.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') { spaceDown = false; cv.style.cursor = 'default'; }
+});
+
+// ---------------------------------------------------------------------------
+// Правая панель
+// ---------------------------------------------------------------------------
+const RU = {
+  table: 'стол', zone: 'зона', wall: 'стена', door: 'дверь', window: 'окно',
+  stairs: 'лестница', column: 'колонна', entrance: 'вход', exit: 'выход',
+  'emergency-exit': 'аварийный выход', bar: 'бар', stage: 'сцена',
+  dancefloor: 'танцпол', toilet: 'туалет', wardrobe: 'гардероб',
+  cashier: 'касса', kitchen: 'кухня', sofa: 'диван', decor: 'декор',
+  plant: 'растение', text: 'надпись', image: 'картинка',
+};
+
+function renderAll() { renderSide(); draw(); showZoom(); }
+
+function renderSide() {
+  renderProps();
+  renderLayers();
+}
+
+function renderProps() {
+  const box = $('#props');
+  const ids = [...S.selection];
+  if (!S.canvas) { box.innerHTML = '<div class="empty">Выберите зал</div>'; return; }
+  if (!ids.length) {
+    box.innerHTML = `
+      <h3 style="margin:0 0 7px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Холст</h3>
+      ${num('Ширина', S.canvas.width, 'canvas.width')}
+      ${num('Высота', S.canvas.height, 'canvas.height')}
+      ${num('Сетка', S.canvas.grid || 5, 'canvas.grid')}
+      <div class="empty">Столов: ${S.canvas.objects.filter((o) => o.kind === 'table').length}</div>`;
+    bindProps(); return;
+  }
+  if (ids.length > 1) {
+    box.innerHTML = `<div class="empty">Выбрано объектов: ${ids.length}</div>
+      <div class="row"><button class="btn" id="align-l">⟵</button><button class="btn" id="align-c">центр</button>
+      <button class="btn" id="align-r">⟶</button></div>
+      <div class="row"><button class="btn" id="dist-h">разложить по X</button>
+      <button class="btn" id="dist-v">по Y</button></div>`;
+    bindAlign(); return;
+  }
+
+  const o = byId(ids[0]);
+  if (!o) { box.innerHTML = ''; return; }
+  let html = `<h3 style="margin:0 0 7px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">${RU[o.kind] || o.kind}</h3>`;
+  html += num('X', o.x, 'o.x') + num('Y', o.y, 'o.y');
+  html += num('Ширина', o.width, 'o.width') + num('Высота', o.height, 'o.height');
+  html += num('Поворот', o.rotation || 0, 'o.rotation');
+
+  if (o.kind === 'table') {
+    const t = o.table;
+    html += `<div style="height:8px"></div>`;
+    html += num('Номер', t.number, 't.number');
+    html += txt('Публично', t.publicName || '', 't.publicName');
+    html += sel('Форма', t.shape, ['ROUND', 'SQUARE', 'RECT', 'BOOTH'], 't.shape');
+    html += num('Мин. гостей', t.minGuests, 't.minGuests');
+    html += num('Макс. гостей', t.maxGuests, 't.maxGuests');
+    html += num('Стульев', t.seatLayout?.count ?? 0, 't.seatCount');
+    html += txt('Чем хорош', t.feature || '', 't.feature');
+    html += num('Депозит', t.deposit ?? '', 't.deposit');
+    html += num('Мин. заказ', t.minOrder ?? '', 't.minOrder');
+    html += chk('VIP', t.isVip, 't.isVip');
+    html += chk('Онлайн', t.onlineBookable !== false, 't.onlineBookable');
+    html += chk('Сразу подтв.', !!t.instantConfirm, 't.instantConfirm');
+    html += txt('Заметка', t.internalNote || '', 't.internalNote');
+  }
+  if (o.kind === 'zone') {
+    const z = o.zone;
+    html += `<div style="height:8px"></div>`;
+    html += txt('Название', z.label || '', 'z.label');
+    html += sel('Тип', z.kind, ['BAR', 'STAGE', 'TERRACE', 'ENTRANCE', 'WINDOWS'], 'z.kind');
+    html += num('Вместимость', z.capacity ?? '', 'z.capacity');
+    html += chk('Онлайн', z.onlineBookable !== false, 'z.onlineBookable');
+  }
+  if (o.kind === 'text') html += txt('Текст', o.text?.value || '', 'x.text');
+  html += chk('Заблокирован', !!o.locked, 'o.locked');
+  box.innerHTML = html;
+  bindProps(o);
+}
+
+const num = (l, v, k) => `<div class="row"><label>${l}</label><input type="number" step="any" data-k="${k}" value="${v === '' || v === null || v === undefined ? '' : v}"></div>`;
+const txt = (l, v, k) => `<div class="row"><label>${l}</label><input data-k="${k}" value="${esc(v)}"></div>`;
+const chk = (l, v, k) => `<div class="row"><label>${l}</label><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}></div>`;
+const sel = (l, v, opts, k) => `<div class="row"><label>${l}</label><select data-k="${k}">${opts.map((x) => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('')}</select></div>`;
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function bindProps(o) {
+  $('#props').querySelectorAll('[data-k]').forEach((el) => {
+    el.onchange = () => {
+      const k = el.dataset.k;
+      const raw = el.type === 'checkbox' ? el.checked : el.value;
+      const n = el.type === 'number' ? (raw === '' ? null : Number(raw)) : raw;
+      push();
+      if (k.startsWith('canvas.')) S.canvas[k.slice(7)] = Number(raw) || S.canvas[k.slice(7)];
+      else if (k.startsWith('o.')) o[k.slice(2)] = el.type === 'checkbox' ? raw : (el.type === 'number' ? Number(raw) : raw);
+      else if (k.startsWith('t.')) {
+        const f = k.slice(2);
+        if (f === 'seatCount') o.table.seatLayout = { ...(o.table.seatLayout || {}), count: Number(raw) || 0 };
+        else o.table[f] = n;
+      } else if (k.startsWith('z.')) o.zone[k.slice(2)] = n;
+      else if (k === 'x.text') o.text = { ...(o.text || {}), value: raw };
+      markDirty(); renderAll();
+    };
+  });
+}
+
+function bindAlign() {
+  const sel = () => [...S.selection].map(byId).filter(Boolean);
+  const apply = (fn) => { push(); fn(sel()); markDirty(); renderAll(); };
+  $('#align-l').onclick = () => apply((os) => { const m = Math.min(...os.map((o) => o.x - o.width / 2)); os.forEach((o) => (o.x = m + o.width / 2)); });
+  $('#align-r').onclick = () => apply((os) => { const m = Math.max(...os.map((o) => o.x + o.width / 2)); os.forEach((o) => (o.x = m - o.width / 2)); });
+  $('#align-c').onclick = () => apply((os) => { const m = os.reduce((a, o) => a + o.x, 0) / os.length; os.forEach((o) => (o.x = m)); });
+  $('#dist-h').onclick = () => apply((os) => {
+    os.sort((a, b) => a.x - b.x);
+    const step = (os.at(-1).x - os[0].x) / (os.length - 1 || 1);
+    os.forEach((o, i) => (o.x = os[0].x + step * i));
+  });
+  $('#dist-v').onclick = () => apply((os) => {
+    os.sort((a, b) => a.y - b.y);
+    const step = (os.at(-1).y - os[0].y) / (os.length - 1 || 1);
+    os.forEach((o, i) => (o.y = os[0].y + step * i));
+  });
+}
+
+function renderLayers() {
+  const box = $('#layers');
+  if (!S.canvas) { box.innerHTML = ''; return; }
+  const list = [...S.canvas.objects].reverse();
+  box.innerHTML = list.map((o) => `
+    <div class="layer ${S.selection.has(o.id) ? 'sel' : ''}" data-id="${o.id}">
+      <span>${o.kind === 'table' ? 'Стол ' + (o.table?.publicName || o.table?.number)
+             : o.kind === 'zone' ? esc(o.zone?.label || 'Зона')
+             : (RU[o.kind] || o.kind)}</span>
+      <span class="k">${o.locked ? '🔒' : ''}</span>
+    </div>`).join('') || '<div class="empty">Пусто</div>';
+  box.querySelectorAll('.layer').forEach((el) => {
+    el.onclick = (e) => {
+      if (!e.shiftKey) S.selection.clear();
+      S.selection.add(el.dataset.id);
+      centerOn(byId(el.dataset.id));
+      renderAll();
+    };
+  });
+}
+
+function centerOn(o) {
+  if (!o) return;
+  const st = $('#stage');
+  S.panX = st.clientWidth / 2 - o.x * S.zoom;
+  S.panY = st.clientHeight / 2 - o.y * S.zoom;
+}
+
+// ---------------------------------------------------------------------------
+// Сохранение, проверка, публикация
+// ---------------------------------------------------------------------------
+let saveTimer = null;
+function markDirty() {
+  S.dirty = true;
+  setStatus('есть изменения', 'dirty');
+  // Автосохранение после паузы: жест закончился — можно писать.
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 1500);
+}
+function setStatus(text, cls) {
+  const el = $('#status');
+  el.textContent = text;
+  el.className = 'status ' + (cls || '');
+}
+
+async function save() {
+  if (!S.canvas || S.saving || !S.dirty) return;
+  S.saving = true;
+  setStatus('сохраняем…');
+  try {
+    const r = await api(planPath(), { method: 'PUT', body: { revision: S.revision, canvas: S.canvas } });
+    S.revision = r.revision;
+    S.dirty = false;
+    setStatus('сохранено', 'saved');
+  } catch (e) {
+    const p = payloadOf(e);
+    if (p.code === 'revision-conflict') {
+      setStatus('конфликт версий', 'error');
+      conflictDialog(p);
+    } else {
+      setStatus('ошибка сохранения', 'error');
+      toast(e.message, true);
+    }
+  } finally {
+    S.saving = false;
+  }
+}
+
+function conflictDialog(p) {
+  openDialog(`
+    <h2>Схему изменил кто-то ещё</h2>
+    <p>Пока вы редактировали, схему сохранили из другого места.
+       Ваша ревизия ${p.yours}, актуальная ${p.current}.</p>
+    <div class="foot">
+      <button class="btn" value="mine">Оставить моё</button>
+      <button class="btn primary" value="theirs">Взять актуальную</button>
+    </div>`, (v) => {
+    if (v === 'theirs') { openHall(S.hall); return; }
+    // «Оставить моё» — просто подставляем свежую ревизию и пишем поверх.
+    S.revision = p.current;
+    save();
+  });
+}
+
+$('#save').onclick = () => { S.dirty = true; save(); };
+$('#undo').onclick = undo;
+$('#redo').onclick = redo;
+
+$('#validate').onclick = async () => {
+  const r = await api(planPath() + '/validate', { method: 'POST', body: { canvas: S.canvas } });
+  showIssues(r);
+  toast(r.ok ? `Ошибок нет · ${r.stats.tables} столов, ${r.stats.seats} мест` : `Ошибок: ${r.errors.length}`, !r.ok);
+};
+
+function showIssues(r) {
+  S.issues = r;
+  const box = $('#issues');
+  const all = [...r.errors, ...r.warnings];
+  if (!all.length) { box.className = 'empty'; box.textContent = 'Всё чисто'; return; }
+  box.className = '';
+  box.innerHTML = all.map((i, n) => `
+    <div class="issue ${i.level}" data-n="${n}">
+      <span class="dot"></span><span>${esc(i.message)}</span>
+    </div>`).join('');
+  box.querySelectorAll('.issue').forEach((el) => {
+    el.onclick = () => {
+      const it = all[+el.dataset.n];
+      if (!it.objectId) return;
+      // Клик по ошибке выделяет объект и центрирует холст — иначе искать
+      // «стол 7» глазами по всей схеме.
+      S.selection = new Set([it.objectId]);
+      centerOn(byId(it.objectId));
+      renderAll();
+    };
+  });
+}
+
+$('#publish').onclick = async () => {
+  // Публикуется СОХРАНЁННЫЙ черновик, поэтому сначала дописываем правки,
+  // а потом проверяем именно его. Иначе можно опубликовать не то, что видишь.
+  if (S.dirty) await save();
+  if (S.dirty) { toast('Сначала нужно сохранить черновик', true); return; }
+  const check = await api(planPath() + '/validate', { method: 'POST' });
+  showIssues(check);
+  if (!check.ok) {
+    toast('Сначала исправьте ошибки', true);
+    return;
+  }
+  openDialog(`
+    <h2>Опубликовать схему</h2>
+    <p>${check.stats.tables} столов, ${check.stats.zones} зон, ${check.stats.seats} мест.
+       ${check.warnings.length ? `Предупреждений: ${check.warnings.length}.` : ''}
+       После публикации гости увидят новую схему.</p>
+    <div class="row"><input id="pub-comment" placeholder="Что изменилось" style="flex:1"></div>
+    <div class="foot">
+      <button class="btn" value="">Отмена</button>
+      <button class="btn primary" value="go">Опубликовать</button>
+    </div>`, async (v, root) => {
+    if (v !== 'go') return;
+    const comment = root.querySelector('#pub-comment').value;
+    try {
+      const r = await api(planPath() + '/publish', { method: 'POST', body: { comment } });
+      toast(`Опубликовано · версия ${r.version}`);
+      openHall(S.hall);
+    } catch (e) {
+      const p = payloadOf(e);
+      if (p.code === 'tables-have-bookings') {
+        toast(`Столы с бронями: ${(p.tables || []).join(', ')}`, true);
+      } else if (p.errors) {
+        showIssues({ ok: false, errors: p.errors, warnings: p.warnings || [], stats: {} });
+        toast('Схема не прошла проверку', true);
+      } else toast(e.message, true);
+    }
+  });
+};
+
+$('#versions').onclick = async () => {
+  const list = await api(planPath() + '/versions');
+  const rows = list.length ? list.map((v) => `
+    <div class="vrow">
+      <b class="mono">v${v.number}</b>
+      <div style="flex:1">
+        ${esc(v.comment || 'без комментария')}
+        <div class="who">${esc(v.author || '—')} · ${new Date(v.createdAt).toLocaleString('ru')} · ${v.tables} столов</div>
+      </div>
+      ${v.isCurrent ? '<span class="badge">сейчас</span>'
+        : `<button class="btn" data-restore="${v.number}">Вернуть</button>`}
+    </div>`).join('') : '<div class="empty">Пока ни одной публикации</div>';
+  openDialog(`<h2>История версий</h2>
+    <p>Возврат кладёт старую версию в черновик — гости её не увидят, пока вы не опубликуете.</p>
+    <div class="vlist">${rows}</div>
+    <div class="foot"><button class="btn" value="">Закрыть</button></div>`, null, (root) => {
+    root.querySelectorAll('[data-restore]').forEach((b) => {
+      b.onclick = async () => {
+        await api(planPath() + `/versions/${b.dataset.restore}/restore`, { method: 'POST' });
+        $('#dlg').close();
+        toast(`Версия ${b.dataset.restore} загружена в черновик`);
+        openHall(S.hall);
+      };
+    });
+  });
+};
+
+// ---------------------------------------------------------------------------
+// Мелочи
+// ---------------------------------------------------------------------------
+function openDialog(html, onClose, afterOpen) {
+  const dlg = $('#dlg'), body = $('#dlg-body');
+  body.innerHTML = html;
+  body.querySelectorAll('button[value]').forEach((b) => {
+    b.onclick = () => { const v = b.value; dlg.close(); onClose && onClose(v, body); };
+  });
+  dlg.showModal();
+  afterOpen && afterOpen(body);
+}
+
+function showZoom() { $('#zoomval').textContent = Math.round(S.zoom * 100) + '%'; }
+$('#zoom-in').onclick = () => { S.zoom = Math.min(6, S.zoom * 1.2); showZoom(); draw(); };
+$('#zoom-out').onclick = () => { S.zoom = Math.max(.2, S.zoom / 1.2); showZoom(); draw(); };
+$('#zoom-fit').onclick = () => { fit(); showZoom(); };
+
+window.addEventListener('beforeunload', (e) => {
+  if (S.dirty) { e.preventDefault(); e.returnValue = ''; }
+});
+
+resize();
+if (S.token) boot();
+</script>
+</body>
+</html>

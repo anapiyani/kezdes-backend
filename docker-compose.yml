@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kezdes-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kezdes
+      POSTGRES_PASSWORD: kezdes
+      POSTGRES_DB: kezdes
+    ports:
+      - "5433:5432"
+    volumes:
+      - kezdes-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kezdes -d kezdes"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  kezdes-pgdata:
